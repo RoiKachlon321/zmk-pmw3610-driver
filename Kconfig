@@ -35,6 +35,18 @@ config PMW3610_INIT_POWER_UP_EXTRA_DELAY_MS
     Default minimum init power up delay is 10ms.
     Use this config to postpone init power up sequence if needs longer bootup time.
 
+config PMW3610_INIT_RETRY_DELAY_MS
+  int "PMW3610 init retry delay (ms)"
+  default 1000
+  help
+    Delay before restarting the PMW3610 async init sequence after an init failure.
+
+config PMW3610_INIT_RETRY_MAX_ATTEMPTS
+  int "PMW3610 init retry max attempts"
+  default 0
+  help
+    Maximum number of full init attempts after failures. 0 means retry indefinitely.
+
 config PMW3610_REPORT_INTERVAL_MIN
 	int "PMW3610's default minimum report rate"
 	default 0

@@ -408,13 +408,26 @@ static void pmw3610_async_init(struct k_work *work) {
 
     data->err = async_init_fn[data->async_init_step](dev);
     if (data->err) {
-        LOG_ERR("PMW3610 initialization failed in step %d", data->async_init_step);
+        LOG_ERR("PMW3610 initialization failed in step %d (err %d)", data->async_init_step,
+                data->err);
+        // Restart init from the power-up reset instead of leaving the sensor dead until the
+        // next reboot (same approach as kobu and zen-firmware forks).
+        if (CONFIG_PMW3610_INIT_RETRY_MAX_ATTEMPTS == 0 ||
+            data->init_retries < CONFIG_PMW3610_INIT_RETRY_MAX_ATTEMPTS) {
+            data->init_retries++;
+            data->async_init_step = 0;
+            data->err = 0;
+            LOG_WRN("PMW3610 init retry %d", data->init_retries);
+            k_work_schedule(&data->init_work, K_MSEC(CONFIG_PMW3610_INIT_RETRY_DELAY_MS));
+        } else {
+            LOG_ERR("PMW3610 init gave up after %d retries", data->init_retries);
+        }
     } else {
         data->async_init_step++;
 
         if (data->async_init_step == ASYNC_INIT_STEP_COUNT) {
             data->ready = true; // sensor is ready to work
-            LOG_INF("PMW3610 initialized");
+            LOG_INF("PMW3610 initialized after %d retries", data->init_retries);
             pmw3610_set_interrupt(dev, true);
         } else {
             k_work_schedule(&data->init_work, K_MSEC(async_init_delay[data->async_init_step]));
