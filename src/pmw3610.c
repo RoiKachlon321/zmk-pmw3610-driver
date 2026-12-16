@@ -706,6 +706,26 @@ static const struct device *pmw3610_devs[] = {
     DT_FOREACH_STATUS_OKAY(pixart_pmw3610, GET_PMW3610_DEV)
 };
 
+// pmw3610_release_motion_pin - before deep sleep, stop MOTION from being a wake signal.
+// ZMK cuts VCC on sleep; the unpowered sensor can hold MOTION low, which keeps the
+// nRF's shared wake signal (DETECT) on, so key presses can no longer wake the board.
+static void pmw3610_release_motion_pin(const struct device *dev) {
+    const struct pixart_config *config = dev->config;
+    gpio_pin_interrupt_configure_dt(&config->irq_gpio, GPIO_INT_DISABLE);
+    gpio_pin_configure_dt(&config->irq_gpio, GPIO_DISCONNECTED);
+    LOG_INF("MOTION pin released for deep sleep");
+}
+
+// pmw3610_restore_motion_pin - undo the release if sleep was aborted and the board stays on.
+static void pmw3610_restore_motion_pin(const struct device *dev) {
+    const struct pixart_config *config = dev->config;
+    gpio_pin_configure_dt(&config->irq_gpio, GPIO_INPUT);
+    pmw3610_set_interrupt(dev, true);
+}
+
+static bool motion_pin_released;
+
+// on_activity_state - sensor performance mode follows ZMK activity; release MOTION on sleep.
 static int on_activity_state(const zmk_event_t *eh) {
     struct zmk_activity_state_changed *state_ev = as_zmk_activity_state_changed(eh);
 
@@ -717,7 +737,13 @@ static int on_activity_state(const zmk_event_t *eh) {
     bool enable = state_ev->state == ZMK_ACTIVITY_ACTIVE ? 1 : 0;
     for (size_t i = 0; i < ARRAY_SIZE(pmw3610_devs); i++) {
         pmw3610_set_performance(pmw3610_devs[i], enable);
+        if (state_ev->state == ZMK_ACTIVITY_SLEEP) {
+            pmw3610_release_motion_pin(pmw3610_devs[i]);
+        } else if (motion_pin_released) {
+            pmw3610_restore_motion_pin(pmw3610_devs[i]);
+        }
     }
+    motion_pin_released = state_ev->state == ZMK_ACTIVITY_SLEEP;
 
     return 0;
 }
